@@ -1,0 +1,38 @@
+# Secrets - never commit
+.env
+*.env
+.env.*
+!.env.example
+secrets.toml
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Databases and runtime data (synthetic or not, never commit)
+*.db
+*.sqlite3
+data/raw/
+uploads/
+
+# Logs, OS, editor
+*.log
+logs/
+.DS_Store
+Thumbs.db
+.vscode/
+~$*
