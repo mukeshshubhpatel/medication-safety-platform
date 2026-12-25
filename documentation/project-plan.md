@@ -1,6 +1,7 @@
 # Project plan
 
-Status: draft for review. Nothing here is built yet.
+Status: phases 1–3 built and tested (December 2026). Phase 4 has started: the rule-based
+interaction screen and the Naranjo worksheet are in, and licensed data sources are still to come.
 
 ## Goal
 
@@ -15,8 +16,9 @@ assessment, and track the case to closure.
 3. Patient starts a check-in. Questions are generated from their own medicines and ask
    about observable symptoms in plain language, never naming a drug or asking the patient
    to judge cause.
-4. Emergency symptoms (trouble breathing, swelling of the face or throat, chest pain) show
-   "get emergency care now" immediately, before anything else.
+4. Emergency warning signs (trouble breathing, swelling of the face or throat, chest pain,
+   fainting or confusion, low blood sugar that does not get better) are asked first. Any one
+   of them shows "Call 911" and sends an urgent report.
 5. Patient submits. The report is saved and triaged: Urgent, Review or Routine.
 6. The clinical portal shows the report in a queue, sorted by urgency.
 7. Clinician opens it: symptoms, linked medicines, interactions, medicine information.
@@ -66,11 +68,35 @@ and notes), audit_log. Shaped to map onto FHIR MedicationStatement and AdverseEv
 
 First release: phases 1 to 3, with the rule-based interactions from the T2DM project.
 
+## Decisions made
+
+| Question | Decision |
+| --- | --- |
+| Who it is for | A product, with research use |
+| Market | United States |
+| Clinical scope | Type 2 diabetes first |
+| Platforms | Web first; Android later |
+| Language | English only for now. Every patient-facing word is in `frontend/patient-portal/src/strings.ts`, so other languages can be added later |
+| Patients | Low literacy assumed: picture cards, one question per screen, Yes / No / Not sure, Read to me, large targets, phone + PIN sign-in, optional helper name |
+| Stack | React + TypeScript (Vite) for both portals, FastAPI + SQLAlchemy + Alembic + PostgreSQL for the API; no Redis or Celery until there is background work |
+| Voice input | Deferred until a speech-to-text service covered by a HIPAA BAA is chosen |
+| Data | Synthetic patients only (the 20 T2DM EHR records) |
+| Repository | Private |
+
+## What changed from the T2DM survey
+
+- Picture cards come before the questions. A tapped picture moves the matching question up
+  (Algorithm 1 complaint matching). A tapped picture that is then answered No still sends
+  the report for review.
+- "How bad was it?" and "Did you need to see a doctor?" are asked for every symptom answered
+  Yes, not only serious ones, so a very bad common symptom is triaged as urgent.
+- The demo patients' birth dates are set to match the workbook's Age column. The workbook's
+  own birth dates do not agree with its ages or clinical notes.
+
 ## Open decisions
 
-1. Who it is for: portfolio / research demo, clinic pilot, or product.
-2. Scope: diabetes first, or any medication from the start.
-3. Platforms: web only, or web plus Android.
-4. Repository visibility: private now, public later?
-5. Interaction data beyond the reviewed rule table (no free, validated, commercially
-   usable interaction database exists; options need licence review).
+1. Interaction data beyond the reviewed rule table. No free, validated interaction database
+   is cleared for commercial use, so every option needs a licence review.
+2. Hosting with a HIPAA BAA (for example AWS, Azure or Google Cloud) before any real patient uses it.
+3. A real care-team phone number and on-call process for urgent reports.
+4. Whether to add FHIR (MedicationStatement, AdverseEvent) export in phase 6 or earlier.
