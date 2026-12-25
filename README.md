@@ -98,8 +98,8 @@ portal at `/`, the clinical portal at `/clinical/` and the API at `/api`. The da
 don't add one, and nothing can ever be charged.
 
 1. Sign in to Vercel with **Continue with GitHub** and pick the free **Hobby** plan.
-2. **Add New → Project**, import `medication-safety-platform`, leave every setting as it is, and
-   click **Deploy**.
+2. **Add New → Project**, import `medication-safety-platform` with Root Directory `./`. Don't use
+   *Services* or *Import single project*; `vercel.json` sets the FastAPI preset. Click **Deploy**.
 3. In the project, open **Storage → Create Database → Neon** (free plan), and connect it to the
    project. This sets `DATABASE_URL` for you.
 4. **Deployments → ⋯ → Redeploy**.

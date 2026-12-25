@@ -1,16 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
-  "installCommand": "npm ci --prefix frontend/patient-portal && npm ci --prefix frontend/clinical-portal",
-  "buildCommand": "npm run build --prefix frontend/patient-portal && npm run build --prefix frontend/clinical-portal && node -e \"require('fs').cpSync('frontend/clinical-portal/dist','frontend/patient-portal/dist/clinical',{recursive:true})\"",
-  "outputDirectory": "frontend/patient-portal/dist",
+  "framework": "fastapi",
+  "buildCommand": "npm ci --prefix frontend/patient-portal && npm ci --prefix frontend/clinical-portal && npm run build --prefix frontend/patient-portal && npm run build --prefix frontend/clinical-portal && node scripts/collect-portals.mjs",
   "functions": {
-    "api/index.py": {
-      "includeFiles": "backend/{app,migrations,seed_data}/**,backend/alembic.ini",
-      "maxDuration": 60
+    "index.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{frontend/**,documentation/**,scripts/**,backend/tests/**,**/node_modules/**,**/__pycache__/**}"
     }
-  },
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index" }
-  ]
+  }
 }
