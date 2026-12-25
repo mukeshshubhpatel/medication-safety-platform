@@ -52,7 +52,7 @@ cp .env.example .env                                  # then set MSP_DATABASE_UR
 
 # 2. Portals (each in its own terminal)
 cd frontend/patient-portal  && npm install && npm run dev    # http://127.0.0.1:5173
-cd frontend/clinical-portal && npm install && npm run dev    # http://127.0.0.1:5174
+cd frontend/clinical-portal && npm install && npm run dev    # http://127.0.0.1:5174 (/clinical/ when hosted)
 ```
 
 The portals send `/api` requests to port 8010. Set `MSP_API_URL` to point them somewhere else.
@@ -89,6 +89,25 @@ cd backend && .venv/Scripts/python -m pytest -q
 They cover sign-in and lockout, patient and care-team isolation, check-in triage and the
 emergency path, Naranjo scoring, medication changes and history, the case workflow, audit
 entries, and keeping one patient's free text out of another's search results.
+
+## Put it online for free (Vercel + Neon)
+
+The repository is ready for [Vercel](https://vercel.com). One Vercel project serves the patient
+portal at `/`, the clinical portal at `/clinical/` and the API at `/api`. The database is a free
+[Neon](https://neon.com) Postgres database added from inside Vercel. Neither needs a credit card;
+don't add one, and nothing can ever be charged.
+
+1. Sign in to Vercel with **Continue with GitHub** and pick the free **Hobby** plan.
+2. **Add New → Project**, import `medication-safety-platform`, leave every setting as it is, and
+   click **Deploy**.
+3. In the project, open **Storage → Create Database → Neon** (free plan), and connect it to the
+   project. This sets `DATABASE_URL` for you.
+4. **Deployments → ⋯ → Redeploy**.
+
+On its first start the API creates the tables and loads the 20 synthetic patients, so nothing has
+to be run by hand. The sign-in secret is derived from the database URL unless you set
+`MSP_JWT_SECRET`. The hosted site runs as `public-demo`: synthetic data only, opening without
+signing in allowed. The first visit after a quiet spell takes a few seconds while it wakes up.
 
 ## Safety and privacy rules built in
 

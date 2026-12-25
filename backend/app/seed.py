@@ -78,6 +78,27 @@ def _dob_for_age(raw_dob, age) -> date | None:
     return date(year, month, day)
 
 
+def _head_revision() -> str | None:
+    """Latest migration id, read straight from the files (cheaper than loading Alembic)."""
+    import re
+    revs, downs = set(), set()
+    for f in (Path(__file__).resolve().parents[1] / "migrations" / "versions").glob("*.py"):
+        text = f.read_text(encoding="utf-8")
+        if m := re.search(r"^revision(?::\s*str)?\s*=\s*['\"]([^'\"]+)['\"]", text, re.M):
+            revs.add(m.group(1))
+        downs.update(re.findall(r"^down_revision[^=]*=\s*['\"]([^'\"]+)['\"]", text, re.M))
+    heads = revs - downs
+    return heads.pop() if len(heads) == 1 else None
+
+
+def _schema_is_current() -> bool:
+    from sqlalchemy import inspect, text
+    if not inspect(engine).has_table("alembic_version"):
+        return False
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == _head_revision()
+
+
 def _migrate() -> None:
     """Bring the schema up to date with Alembic (the only thing that creates tables)."""
     from alembic import command
@@ -92,12 +113,13 @@ def _migrate() -> None:
 def seed(reset: bool = False) -> None:
     s = get_settings()
     if reset:
-        if s.environment == "production":
-            sys.exit("Refusing to reset a production database.")
+        if s.is_hosted:
+            sys.exit("Refusing to reset a hosted database.")
         Base.metadata.drop_all(engine)
         with engine.begin() as conn:
             conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
-    _migrate()
+    if not _schema_is_current():
+        _migrate()
     password = os.getenv("MSP_DEMO_STAFF_PASSWORD", "demo-staff-2026")
 
     with SessionLocal() as db:

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --prefix frontend/patient-portal && npm ci --prefix frontend/clinical-portal",
+  "buildCommand": "npm run build --prefix frontend/patient-portal && npm run build --prefix frontend/clinical-portal && node -e \"require('fs').cpSync('frontend/clinical-portal/dist','frontend/patient-portal/dist/clinical',{recursive:true})\"",
+  "outputDirectory": "frontend/patient-portal/dist",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "backend/{app,migrations,seed_data}/**,backend/alembic.ini",
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" }
+  ]
+}

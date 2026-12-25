@@ -170,3 +170,5 @@ h2 { font-size: 1.15rem; margin: 1rem 0 0.4rem; }
 .guest-note { margin: 0.7rem 0 0; }
 .divider { display: flex; align-items: center; gap: 0.8rem; color: var(--muted); font-size: 1rem; margin: 1.8rem 0 1rem; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 2px solid var(--line); }
+.staff-link { text-align: center; font-size: 0.9rem; margin-top: 2rem; }
+.staff-link a { color: var(--muted); }

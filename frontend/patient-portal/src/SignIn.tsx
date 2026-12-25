@@ -86,6 +86,7 @@ export function SignIn({ onDone }: { onDone: (s: Session) => void }) {
           <BigButton type="submit" kind="secondary" disabled={busy}>{busy ? t.loading : t.signIn}</BigButton>
         </form>
         <BigButton kind="quiet" onClick={() => switchMode("new")}>{t.newHere}</BigButton>
+        <p className="staff-link"><a href={import.meta.env.VITE_CLINICAL_URL ?? "/clinical/"}>{t.staffLink}</a></p>
       </Screen>
     );
   }

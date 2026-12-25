@@ -31,6 +31,7 @@ export const en = {
     "What you send goes to your care team. This app does not give medical advice. " +
     "In an emergency, call 911. Your answers stay on this page until you close it.",
   orSignIn: "Or sign in",
+  staffLink: "Pharmacists and doctors: open the clinical portal",
   haveAccount: "I already have an account",
 
   // register

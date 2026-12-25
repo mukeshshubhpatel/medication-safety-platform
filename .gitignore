@@ -39,3 +39,4 @@ Thumbs.db
 
 # Build output
 dist/
+!frontend/patient-portal/.env.development
