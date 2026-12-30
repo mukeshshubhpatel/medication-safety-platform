@@ -100,9 +100,14 @@ don't add one, and nothing can ever be charged.
 1. Sign in to Vercel with **Continue with GitHub** and pick the free **Hobby** plan.
 2. **Add New → Project**, import `medication-safety-platform` with Root Directory `./`. Don't use
    *Services* or *Import single project*; `vercel.json` sets the FastAPI preset. Click **Deploy**.
-3. In the project, open **Storage → Create Database → Neon** (free plan), and connect it to the
-   project. This sets `DATABASE_URL` for you.
+3. Add a free Neon database: in Vercel, **Storage** (or the Marketplace) → **Neon** → connect it
+   to the project, which sets `DATABASE_URL`. Or create a project at console.neon.tech, copy its
+   connection string, and add it in **Settings → Environment Variables** as `DATABASE_URL`.
 4. **Deployments → ⋯ → Redeploy**.
+
+The built portals live in `web/` and are committed, so Vercel needs no Node build. After changing
+either portal, run `npm run build` in `frontend/patient-portal` and `frontend/clinical-portal`,
+then `node scripts/collect-portals.mjs`, and commit `web/`.
 
 On its first start the API creates the tables and loads the 20 synthetic patients, so nothing has
 to be run by hand. The sign-in secret is derived from the database URL unless you set

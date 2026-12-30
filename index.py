@@ -2,8 +2,8 @@
 
 On a cold start it brings the database schema up to date and loads the synthetic demo
 patients if they are not there yet, so a fresh Neon database needs no manual setup.
-The two portals are built into public/ (patient portal at /, clinical portal at
-/clinical/), which Vercel serves from its CDN; the mount below is a fallback.
+The two portals are prebuilt into web/ (patient portal at /, clinical portal at
+/clinical/) and committed; the mount below serves them, so deploys need no Node build.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
-PUBLIC = ROOT / "public"
+PUBLIC = ROOT / "web"
 
 
 def _build() -> FastAPI:

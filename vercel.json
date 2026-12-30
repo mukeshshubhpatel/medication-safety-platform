@@ -1,10 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "fastapi",
-  "buildCommand": "npm ci --prefix frontend/patient-portal && npm ci --prefix frontend/clinical-portal && npm run build --prefix frontend/patient-portal && npm run build --prefix frontend/clinical-portal && node scripts/collect-portals.mjs",
   "functions": {
     "index.py": {
       "maxDuration": 60,
+      "includeFiles": "web/**",
       "excludeFiles": "{frontend/**,documentation/**,scripts/**,backend/tests/**,**/node_modules/**,**/__pycache__/**}"
     }
   }
