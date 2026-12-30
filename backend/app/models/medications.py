@@ -48,3 +48,17 @@ class MedicationChange(Base):
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     changed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DrugLabel(Base):
+    """FDA label sections for one medicine, cached from openFDA, split into searchable chunks."""
+    __tablename__ = "drug_labels"
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)  # normalised name searched
+    found: Mapped[bool] = mapped_column(Boolean, default=False)
+    set_id: Mapped[str] = mapped_column(String(64), default="")
+    title: Mapped[str] = mapped_column(String(300), default="")
+    effective_time: Mapped[str] = mapped_column(String(16), default="")
+    chunks: Mapped[list] = mapped_column(JSON, default=list)  # [{id, section, text}]
+    embed_model: Mapped[str] = mapped_column(String(80), default="")
+    embeddings: Mapped[list] = mapped_column(JSON, default=list)  # one vector per chunk, same order
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

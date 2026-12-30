@@ -78,3 +78,14 @@ class CausalityAssessment(Base):
     category: Mapped[str] = mapped_column(String(20))
     assessor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CaseEvidence(Base):
+    """Evidence gathered for a case (rules, SIDER, FDA labels) and the AI summary, if one was made."""
+    __tablename__ = "case_evidence"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    case_id: Mapped[str] = mapped_column(ForeignKey("adverse_event_cases.id"), index=True)
+    created_by_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    model: Mapped[str] = mapped_column(String(80), default="")  # "" when no AI summary was made
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

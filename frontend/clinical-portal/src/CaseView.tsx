@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, MessageSquare, StickyNote, UserCheck } from "lucide-react";
+import { AlertTriangle, BookOpen, MessageSquare, StickyNote, UserCheck } from "lucide-react";
 import { api } from "./api";
+import { EvidencePanel } from "./Evidence";
 import { MedicationList, SafetyPanel } from "./Medications";
 import type { CaseDetail } from "./types";
 import { ErrorNote, Panel, PriorityPill, StatusPill, cap, dateTime, errorText, label } from "./ui";
@@ -86,6 +87,8 @@ export function CaseView({ id, me }: { id: string; me: { clinician_id: string } 
             {no.length > 0 && <p className="muted small">Answered No: {no.map((a) => label(a.key)).join(", ")}</p>}
           </Panel>
 
+          <EvidencePanel caseId={c.id} evidence={d.evidence} onDone={load} />
+
           <MedicationList meds={d.medications} linked={d.linked_medications} />
           <SafetyPanel safety={d.safety} />
         </div>
@@ -148,6 +151,7 @@ function describe(e: CaseDetail["timeline"][number]) {
     case "assigned": return `Assigned to ${det.to}`;
     case "assessment": return `Assessment: ${label(String(det.to))}`;
     case "causality": return `Naranjo for ${det.medication}: ${det.score} (${det.category})`;
+    case "evidence": return <><BookOpen size={14} aria-hidden /> {e.text}</>;
     case "message": return <><MessageSquare size={14} aria-hidden /> To patient: {e.text}</>;
     default: return <><StickyNote size={14} aria-hidden /> {e.text}</>;
   }

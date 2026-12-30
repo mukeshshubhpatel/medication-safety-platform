@@ -35,6 +35,17 @@ class Settings(BaseSettings):
     rxnav_enabled: bool = True
     rxnav_base_url: str = "https://rxnav.nlm.nih.gov/REST"
 
+    # Evidence for clinicians: FDA labels from openFDA (public domain, free, no key needed).
+    openfda_enabled: bool = True
+    openfda_base_url: str = "https://api.fda.gov"
+    # RAG summary of that evidence. Off unless an OpenAI key is set (MSP_OPENAI_API_KEY or
+    # OPENAI_API_KEY). Only symptoms, medicine names, age, sex and conditions are sent: never
+    # the patient's name, record number or phone.
+    openai_api_key: str = Field(default="", validation_alias=AliasChoices("MSP_OPENAI_API_KEY", "OPENAI_API_KEY"))
+    openai_chat_model: str = "gpt-4o-mini"
+    openai_embed_model: str = "text-embedding-3-small"
+    openai_base_url: str = "https://api.openai.com/v1"
+
     # Anyone may open the clinical portal without signing in, as a shared "Guest clinician"
     # who sees every patient. Only for synthetic data: refused in production.
     clinical_open_access: bool = True

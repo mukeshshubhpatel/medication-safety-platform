@@ -691,8 +691,9 @@ _GENERIC_LLM_ROUTINE_FOLLOWUP = [{"id": "duration", "type": "choice",
 
 
 def _sider_fallback(med_name: str) -> list[tuple[str, bool, float]]:
-    """SIDER is not used in this product (its licence is non-commercial), so a
-    medicine with no curated rule adds no questions of its own."""
+    """SIDER does not create patient questions (only reviewed rules do); it is used
+    only as clinician evidence (intelligence/evidence.py). A medicine with no
+    curated rule adds no questions of its own."""
     return []
 
 

@@ -12,6 +12,8 @@ _TMP = Path(tempfile.mkdtemp(prefix="msp-tests-"))
 os.environ["MSP_DATABASE_URL"] = f"sqlite:///{(_TMP / 'test.db').as_posix()}"
 os.environ["MSP_ENVIRONMENT"] = "test"
 os.environ["MSP_RXNAV_ENABLED"] = "false"
+os.environ["MSP_OPENFDA_ENABLED"] = "false"
+os.environ["MSP_OPENAI_API_KEY"] = ""  # tests never call OpenAI; they patch the client
 os.environ["MSP_JWT_SECRET"] = "test-secret-" + "x" * 40
 os.environ["MSP_DEMO_STAFF_PASSWORD"] = "demo-staff-2026"
 

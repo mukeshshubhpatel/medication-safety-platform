@@ -14,10 +14,10 @@ from sqlalchemy import func, select
 
 from ..core.db import utcnow
 from ..core.permissions import DB, CurrentClinician, care_team_patient_ids, require_patient_access
-from ..intelligence import causality, emergency, interactions, triage
+from ..intelligence import causality, emergency, evidence, interactions, triage
 from ..intelligence.drug_info import drug_info
 from ..intelligence.symptom_pictures import SYMPTOM_PICTURES
-from ..models import (AdverseEventCase, CaseEvent, CausalityAssessment, Checkin, Clinician, Medication,
+from ..models import (AdverseEventCase, CaseEvent, CaseEvidence, CausalityAssessment, Checkin, Clinician, Medication,
                       MedicationChange, Patient, PatientMedication, User, audit)
 from ..models.medications import ACTIVE
 from ..models.reports import ASSESSMENTS, OPEN_STATUSES, STATUSES, UNDER_REVIEW
@@ -41,6 +41,10 @@ class NoteIn(BaseModel):
 
 class AssessmentIn(BaseModel):
     assessment: Literal[ASSESSMENTS]  # type: ignore[valid-type]
+
+
+class EvidenceIn(BaseModel):
+    use_ai: bool = True
 
 
 class CausalityIn(BaseModel):
@@ -167,9 +171,43 @@ def case_detail(case_id: str, db: DB, clinician: CurrentClinician):
                       "by": u.display_name} for e, u in events],
         "causality": [{"id": a.id, "medication_name": a.medication_name, "method": a.method, "score": a.score,
                        "category": a.category, "answers": a.answers, "at": a.created_at} for a in assessments],
+        "evidence": _latest_evidence(db, c.id),
         "assessment_options": list(ASSESSMENTS),
         "status_options": list(STATUSES),
     }
+
+
+def _latest_evidence(db, case_id: str) -> dict | None:
+    row = db.scalars(select(CaseEvidence).where(CaseEvidence.case_id == case_id)
+                     .order_by(CaseEvidence.created_at.desc()).limit(1)).first()
+    if not row:
+        return None
+    by = db.get(User, row.created_by_id)
+    return {**row.result, "id": row.id, "created_at": row.created_at, "by": by.display_name if by else ""}
+
+
+@router.post("/cases/{case_id}/evidence", status_code=201)
+def build_evidence(case_id: str, body: EvidenceIn, db: DB, clinician: CurrentClinician):
+    """Gather rule, SIDER and FDA-label evidence for each reported symptom, plus an AI summary
+    when an OpenAI key is configured. Clinician-only; the patient never sees it."""
+    c = _get_case(db, clinician, case_id)
+    patient = db.get(Patient, c.patient_id)
+    ch = db.get(Checkin, c.checkin_id)
+    meds = db.scalars(select(PatientMedication).where(PatientMedication.patient_id == patient.id,
+                                                      PatientMedication.status == ACTIVE)).all()
+    names = list(dict.fromkeys(m.name for m in meds))
+    symptoms = evidence.case_symptoms(ch.answers, ch.emergency_signs)
+    result = evidence.build(db, {"age": patient.age(), "sex": patient.sex, "conditions": patient.conditions},
+                            symptoms, names, ch.concern or "", use_ai=body.use_ai)
+    ai = result.get("ai") or {}
+    db.add(CaseEvidence(case_id=c.id, created_by_id=clinician.user_id, model=ai.get("model", ""),
+                        result=result))
+    _event(db, c, clinician, "evidence",
+           f"Evidence gathered{' with an AI summary (' + ai['model'] + ')' if ai.get('model') else ''}")
+    audit.record(db, clinician.user_id, "case.evidence", "adverse_event_case", c.id, patient_id=patient.id,
+                 ai_model=ai.get("model", ""), medicines=len(names), symptoms=len(symptoms))
+    db.commit()
+    return _latest_evidence(db, c.id)
 
 
 @router.post("/cases/{case_id}/status")

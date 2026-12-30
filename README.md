@@ -17,7 +17,7 @@ be added later. Synthetic data only.
 | Portal | Who | What it does |
 | --- | --- | --- |
 | Patient portal (`frontend/patient-portal`, port 5173) | Patients, often with low literacy | Phone + PIN sign-in, consent, My medicines, a check-in (emergency screen, then picture cards, then one question per screen with Yes / No / Not sure), My reports with messages from the care team, Read to me on every screen, one-tap call buttons |
-| Clinical portal (`frontend/clinical-portal`, port 5174) | Pharmacists and physicians | Dashboard, a case queue sorted by urgency, case review (answers, linked medicines, medicine information with sources, safety screen, Naranjo worksheet, assessment, status, internal notes and messages to the patient, timeline), patient profiles, verifying medicines that patients added |
+| Clinical portal (`frontend/clinical-portal`, port 5174) | Pharmacists and physicians | Dashboard, a case queue sorted by urgency, case review (answers, linked medicines, possible medicine causes with evidence and an optional AI summary, medicine information with sources, safety screen, Naranjo worksheet, assessment, status, internal notes and messages to the patient, timeline), patient profiles, verifying medicines that patients added |
 
 ## Layout
 
@@ -114,10 +114,34 @@ to be run by hand. The sign-in secret is derived from the database URL unless yo
 `MSP_JWT_SECRET`. The hosted site runs as `public-demo`: synthetic data only, opening without
 signing in allowed. The first visit after a quiet spell takes a few seconds while it wakes up.
 
+## Possible medicine causes (evidence and AI summary)
+
+On each case, **Find evidence** checks every reported symptom against each of the patient's
+medicines in three sources, and shows the matching text with a link:
+
+| Source | What it gives | Licence |
+| --- | --- | --- |
+| Rule table (from the T2DM project) | Reviewed drug-class side effects | Own work |
+| [SIDER 4.1](http://sideeffects.embl.de/) | Side effects and label rates for 1,344 drugs (`backend/app/data/sider.json.gz`, built by `scripts/build_sider.py`) | CC BY-NC-SA 4.0: non-commercial use with credit |
+| FDA labels via [openFDA](https://open.fda.gov/apis/drug/label/) | Boxed warning, warnings, adverse reactions and interaction sections, cached in the database | Public domain |
+
+Each medicine gets strong, some or weak support from how many sources agree. If an OpenAI key
+is set, the label passages are ranked with embeddings and GPT writes a short summary (RAG) that
+must cite the evidence by id. The server drops any medicine the patient does not take and any
+citation that does not exist. It never advises starting, stopping or changing a medicine. Only
+symptoms, medicine names, age, sex, conditions and the patient's own words are sent to OpenAI,
+never a name, record number or phone. This is for clinicians only; the patient portal never shows
+a suspected cause.
+
+To turn the AI summary on, set `OPENAI_API_KEY` (or `MSP_OPENAI_API_KEY`) in `backend/.env`, and in
+Vercel under **Settings → Environment Variables**, then redeploy. Models: `MSP_OPENAI_CHAT_MODEL`
+(default `gpt-4o-mini`) and `MSP_OPENAI_EMBED_MODEL` (default `text-embedding-3-small`).
+Without a key everything else still works.
+
 ## Safety and privacy rules built in
 
-- **Rules decide.** Triage, interactions and side-effect links come from fixed, reviewed rule
-  tables, not from an AI model.
+- **Rules decide, AI explains.** Triage, interactions and the patient's questions come from fixed,
+  reviewed rule tables. The optional AI summary only explains the cited evidence to clinicians.
 - **Emergency first.** Every check-in starts with warning signs. Any one of them shows
   "Call 911" and flags the report as urgent.
 - **Questions never name a medicine** and never ask the patient to judge the cause.
@@ -134,4 +158,5 @@ signing in allowed. The first visit after a quiet spell takes a few seconds whil
 
 The question engine, interaction rules and triage come from the evaluated code in
 [t2dm-medication-safety-screening](https://github.com/mukeshshubhpatel/t2dm-medication-safety-screening)
-(IEEE Healthcon 2026). SIDER is not used, because its licence is non-commercial.
+(IEEE Healthcon 2026). SIDER is used for clinician evidence only, under its non-commercial licence;
+remove it (and `backend/app/data/sider.json.gz`) before any commercial use.

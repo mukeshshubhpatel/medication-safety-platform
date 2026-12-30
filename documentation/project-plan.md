@@ -47,7 +47,8 @@ assessment, and track the case to closure.
 | `survey_review.py` | Triage (Urgent / Review / Routine) |
 | `evaluation/` vignettes | Regression tests for the new engine |
 
-SIDER (non-commercial licence) stays an optional research add-on, not a dependency.
+SIDER (CC BY-NC-SA 4.0, non-commercial) is used only for the clinician evidence panel, since this is a
+personal, non-commercial project. It must be removed before any commercial use.
 
 ## Data model (first version)
 
@@ -63,7 +64,7 @@ and notes), audit_log. Shaped to map onto FHIR MedicationStatement and AdverseEv
 | 2 | Symptom check-in and submission, emergency screen, triage |
 | 3 | Clinical portal: queue, patient profile, report review, case status |
 | 4 | Medicine information and interaction engine with sources |
-| 5 | Causality worksheet, AI summaries of free text |
+| 5 | Causality worksheet, AI summaries of free text. Built: evidence panel (rules, SIDER, FDA labels) with an optional OpenAI RAG summary |
 | 6 | FHIR export, analytics, Android app |
 
 First release: phases 1 to 3, with the rule-based interactions from the T2DM project.

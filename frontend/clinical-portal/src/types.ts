@@ -1,3 +1,4 @@
+import type { CaseEvidence } from "./Evidence";
 export type Priority = "urgent" | "review" | "routine";
 
 export type CaseRow = {
@@ -49,6 +50,7 @@ export type CaseDetail = {
   safety: Safety;
   timeline: { kind: string; text: string; details: Record<string, unknown>; at: string; by: string }[];
   causality: { id: string; medication_name: string; method: string; score: number; category: string; at: string }[];
+  evidence: CaseEvidence | null;
   assessment_options: string[];
   status_options: string[];
 };
