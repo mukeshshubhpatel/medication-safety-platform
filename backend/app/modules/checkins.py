@@ -128,7 +128,7 @@ def submit(body: CheckinSubmit, db: DB, patient: CurrentPatient):
 
     earlier = _emergency_report(db, patient, body.add_to)
     if earlier:
-        return _add_details(db, patient, earlier, body, meds, asked, answers, pictures, concern)
+        return _add_details(db, patient, earlier, body, meds, asked, answers, pictures, concern, signs)
 
     checkin = Checkin(patient_id=patient.id, submitted_by_id=patient.user_id, helper_name=body.helper_name,
                       medications=[{"name": m.name, "dose": m.dose} for m in meds], questions=asked,
@@ -171,9 +171,11 @@ def _emergency_report(db, patient, checkin_id: str | None) -> Checkin | None:
     return ch
 
 
-def _add_details(db, patient, ch: Checkin, body: CheckinSubmit, meds, asked, answers, pictures, concern) -> dict:
-    """Add how the patient feels to their emergency report. It stays urgent."""
+def _add_details(db, patient, ch: Checkin, body: CheckinSubmit, meds, asked, answers, pictures, concern,
+                 signs) -> dict:
+    """Add how the patient feels (and any further urgent signs) to their emergency report. It stays urgent."""
     ch.questions, ch.answers, ch.picture_keys, ch.concern = asked, answers, pictures, concern
+    ch.emergency_signs = list(dict.fromkeys([*ch.emergency_signs, *signs]))
     ch.medications = [{"name": m.name, "dose": m.dose} for m in meds]
     ch.helper_name = body.helper_name or ch.helper_name
     _, reasons = triage.triage(answers, concern=concern, emergency_signs=ch.emergency_signs)

@@ -1,33 +1,47 @@
-import { useEffect, useMemo, useState } from "react";
-import { Check, CircleHelp, Phone, Send, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, CircleHelp, Phone, Send, TriangleAlert, X } from "lucide-react";
 import { api, type Question, type StartInfo } from "./api";
+import { Medicines } from "./Medicines";
 import { t } from "./strings";
 import { BigButton, ErrorNote, Screen, Steps, SymptomIcon, VoiceButton, errorText } from "./ui";
 
+// The check-in is four steps, always in this order:
+//   1. feel      - urgent signs, symptom pictures and the patient's own words, all on one page
+//   2. medicines - check the medicine list (the questions depend on it)
+//   3. questions - personal questions, one per screen
+//   4. review    - check and send
+// An urgent sign never ends the check-in: the Call 911 button shows at once on the page, the care
+// team is told when the patient taps Next, and the rest is added to that same urgent report.
+
 type Answer = "yes" | "no" | "not_sure";
-type Step = "emergency" | "call" | "pictures" | "questions" | "concern" | "review" | "done";
-const STEP_INDEX: Record<Step, number> = { emergency: 0, call: 0, pictures: 1, questions: 2, concern: 2, review: 3, done: 3 };
+type Step = "feel" | "medicines" | "questions" | "review" | "done";
+const STEP_INDEX: Record<Step, number> = { feel: 0, medicines: 1, questions: 2, review: 3, done: 3 };
 type Cursor = { qi: number; fi: number }; // fi = -1 is the main question, 0.. are its follow-ups
 
 export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicines: () => void }) {
   const [info, setInfo] = useState<StartInfo | null>(null);
-  const [step, setStep] = useState<Step>("emergency");
+  const [step, setStep] = useState<Step>("feel");
   const [signs, setSigns] = useState<string[]>([]);
   const [pictures, setPictures] = useState<string[]>([]);
+  const [concern, setConcern] = useState("");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [followups, setFollowups] = useState<Record<string, Record<string, string>>>({});
   const [cursor, setCursor] = useState<Cursor>({ qi: 0, fi: -1 });
   const [trail, setTrail] = useState<Cursor[]>([]);
-  const [concern, setConcern] = useState("");
-  const [ownWords, setOwnWords] = useState(false); // the "Something else" card is open
   const [understood, setUnderstood] = useState<{ key: string; label: string }[]>([]);
-  const [understoodFor, setUnderstoodFor] = useState("");
   const [helper, setHelper] = useState("");
+  const [emergencyId, setEmergencyId] = useState<string | null>(null); // the rest is added to this report
   const [result, setResult] = useState<{ message: string } | null>(null);
-  const [emergencyId, setEmergencyId] = useState<string | null>(null); // details are added to this report
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // the first urgent sign brings the Call 911 box into view at once
+  const urgentBox = useRef<HTMLDivElement>(null);
+  const hasSigns = signs.length > 0;
+  useEffect(() => {
+    if (hasSigns) urgentBox.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [hasSigns]);
 
   useEffect(() => {
     api<StartInfo>("/checkins/start").then(setInfo).catch((e) => setError(errorText(e)));
@@ -35,24 +49,13 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
 
   const toggle = (list: string[], set: (v: string[]) => void, key: string) =>
     set(list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+  const addWords = (text: string) => setConcern((c) => (c.trim() ? `${c.trim()} ${text}` : text));
 
-  const submit = async (emergencyOnly = false) => {
+  const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError("");
     try {
-      const body = emergencyOnly
-        ? { emergency_signs: signs }
-        : {
-            emergency_signs: signs, picture_keys: pictures, concern, helper_name: helper.trim() || null,
-            add_to: emergencyId,
-            answers: questions.filter((q) => answers[q.key]).map((q) => ({
-              key: q.key, answer: answers[q.key], followups: answers[q.key] === "yes" ? followups[q.key] ?? {} : {},
-            })),
-          };
-      const r = await api<{ message: string; checkin_id: string }>("/checkins", { body });
-      setResult(r);
-      if (emergencyOnly) setEmergencyId(r.checkin_id);
-      else setStep("done");
+      await work();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -60,27 +63,39 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     }
   };
 
-  const loadQuestions = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const r = await api<{ questions: Question[]; understood: { key: string; label: string }[] }>(
-        "/checkins/questions", { body: { picture_keys: pictures, concern } });
-      setQuestions(r.questions);
-      setUnderstood(r.understood ?? []);
-      setUnderstoodFor(concern);
-      setCursor({ qi: 0, fi: -1 });
-      setTrail([]);
-      setStep(r.questions.length ? "questions" : afterQuestions());
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
+  // Step 1 -> 2. Urgent signs go to the care team now, before anything else.
+  const fromFeel = () => run(async () => {
+    if (signs.length && !emergencyId) {
+      const r = await api<{ checkin_id: string }>("/checkins", { body: { emergency_signs: signs } });
+      setEmergencyId(r.checkin_id);
     }
-  };
+    setStep("medicines");
+  });
 
-  // own words already given on the pictures screen: go straight to checking the answers
-  const afterQuestions = (): Step => (concern.trim() ? "review" : "concern");
+  // Step 2 -> 3. Questions are built from the medicine list as it is now.
+  const fromMedicines = () => run(async () => {
+    const r = await api<{ questions: Question[]; understood: { key: string; label: string }[] }>(
+      "/checkins/questions", { body: { picture_keys: pictures, concern } });
+    setQuestions(r.questions);
+    setUnderstood(r.understood ?? []);
+    setCursor({ qi: 0, fi: -1 });
+    setTrail([]);
+    setStep(r.questions.length ? "questions" : "review");
+  });
+
+  const send = () => run(async () => {
+    const r = await api<{ message: string }>("/checkins", {
+      body: {
+        emergency_signs: signs, picture_keys: pictures, concern, helper_name: helper.trim() || null,
+        add_to: emergencyId,
+        answers: questions.filter((q) => answers[q.key]).map((q) => ({
+          key: q.key, answer: answers[q.key], followups: answers[q.key] === "yes" ? followups[q.key] ?? {} : {},
+        })),
+      },
+    });
+    setResult(r);
+    setStep("done");
+  });
 
   // ---- moving through the questions one screen at a time ----
   const advance = (from: Cursor, answer?: Answer) => {
@@ -92,117 +107,101 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     else if (from.qi < questions.length - 1) next = { qi: from.qi + 1, fi: -1 };
     setTrail((tr) => [...tr, from]);
     if (next) setCursor(next);
-    else setStep(afterQuestions());
+    else setStep("review");
   };
 
   const goBack = () => {
-    if (step === "questions") {
-      if (!trail.length) return setStep("pictures");
+    if (step === "questions" && trail.length) {
       setCursor(trail[trail.length - 1]);
       setTrail((tr) => tr.slice(0, -1));
       return;
     }
-    // review -> own words -> questions (or pictures) -> pictures -> safety
-    const prev: Partial<Record<Step, Step>> = {
-      pictures: emergencyId ? "call" : "emergency", concern: questions.length ? "questions" : "pictures",
-      review: "concern",
-    };
-    setStep(prev[step] ?? "emergency");
+    if (step === "review" && questions.length) return setStep("questions");
+    const prev: Partial<Record<Step, Step>> = { medicines: "feel", questions: "medicines", review: "medicines" };
+    if (prev[step]) setStep(prev[step]!);
+    else onHome();
   };
 
-  const addWords = (text: string) => setConcern((c) => (c.trim() ? `${c.trim()} ${text}` : text));
-
   const steps = <Steps names={t.stepNames} current={STEP_INDEX[step]} />;
-
   const pictureLabels = useMemo(
     () => Object.fromEntries((info?.pictures ?? []).map((p) => [p.key, p.label])), [info]);
+  const signText = useMemo(
+    () => Object.fromEntries((info?.emergency_signs ?? []).map((s) => [s.key, s.text])), [info]);
 
   if (!info) {
     return <Screen title={t.howYouFeel} onBack={onHome}>{error ? <ErrorNote message={error} /> : <p>{t.loading}</p>}</Screen>;
   }
 
-  // ---- 1. emergency signs come first ----
-  if (step === "emergency") {
+  // ---- 1. how you feel: everything on one page ----
+  if (step === "feel") {
+    const anything = signs.length || pictures.length || concern.trim();
+    const spoken = [t.feelTitle, t.urgentHeading, info.emergency_signs.map((s) => s.text).join(". "),
+      t.symptomsHeading, info.pictures.map((p) => p.label).join(". "), t.wordsHeading, t.wordsHint].join(". ");
     return (
-      <Screen title={t.emergencyTitle} onBack={onHome} steps={steps}
-              speakText={`${t.emergencyTitle} ${info.emergency_signs.map((s) => s.text).join(". ")}`}>
-        <p className="lead">{t.emergencyHint}</p>
-        <div className="choice-grid emergency">
-          {info.emergency_signs.map((s) => (
-            <button key={s.key} type="button" className={`choice-card ${signs.includes(s.key) ? "on" : ""}`}
-                    aria-pressed={signs.includes(s.key)} onClick={() => toggle(signs, setSigns, s.key)}>
-              <SymptomIcon name={s.icon} />
-              <span>{s.text}</span>
-            </button>
-          ))}
-        </div>
-        <ErrorNote message={error} />
-        <div className="stack">
-          {signs.length > 0 ? (
-            <BigButton kind="danger" disabled={busy} onClick={() => { setStep("call"); submit(true); }}>
-              {t.getHelp}
-            </BigButton>
-          ) : (
-            <BigButton onClick={() => setStep("pictures")}>{t.noneOfThese}</BigButton>
-          )}
-        </div>
-      </Screen>
-    );
-  }
-
-  if (step === "call") {
-    return (
-      <Screen title={info.emergency_message} speakText={info.emergency_message}>
-        <a className="big-button danger call" href={`tel:${info.emergency_number}`}>
-          <Phone aria-hidden size={34} />
-          <span>{t.callNow}</span>
-        </a>
-        <ErrorNote message={error} />
-        {result && <p className="lead">{t.emergencyAfter}</p>}
-        <div className="stack">
-          <BigButton kind="secondary" disabled={!emergencyId} onClick={() => setStep("pictures")}>{t.tellUsMore}</BigButton>
-          <BigButton kind="quiet" onClick={onHome}>{t.goHome}</BigButton>
-        </div>
-      </Screen>
-    );
-  }
-
-  // ---- 2. picture cards ----
-  if (step === "pictures") {
-    return (
-      <Screen title={t.picturesTitle} onBack={goBack} steps={steps}
-              speakText={`${t.picturesTitle} ${t.picturesHint} ${info.pictures.map((p) => p.label).join(". ")}`}>
-        <p className="lead">{t.picturesHint}</p>
-        {!info.has_medications && <p className="hint-box">{t.noMedsNote}</p>}
-        <div className="choice-grid">
-          {info.pictures.map((p) => (
-            <button key={p.key} type="button" className={`choice-card ${pictures.includes(p.key) ? "on" : ""}`}
-                    aria-pressed={pictures.includes(p.key)} onClick={() => toggle(pictures, setPictures, p.key)}>
-              <SymptomIcon name={p.icon} />
-              <span>{p.label}</span>
-              {pictures.includes(p.key) && <Check aria-hidden className="tick" size={26} />}
-            </button>
-          ))}
-          <button type="button" className={`choice-card ${ownWords ? "on" : ""}`} aria-pressed={ownWords}
-                  aria-expanded={ownWords} onClick={() => setOwnWords((v) => !v)}>
-            <SymptomIcon name="other" />
-            <span>{t.somethingElse}</span>
-            {ownWords && <Check aria-hidden className="tick" size={26} />}
-          </button>
-        </div>
-        {ownWords && (
-          <div className="own-words">
-            <p className="lead">{t.somethingElseHint}</p>
-            <textarea className="concern" rows={4} maxLength={2000} placeholder={t.concernPlaceholder} value={concern}
-                      aria-label={t.somethingElse} autoFocus onChange={(e) => setConcern(e.target.value)} />
-            <VoiceButton onText={addWords} />
+      <Screen title={t.feelTitle} onBack={onHome} steps={steps} speakText={spoken}>
+        <section className="feel-section urgent" aria-labelledby="urgent-h">
+          <h2 id="urgent-h">{t.urgentHeading}</h2>
+          <p className="hint">{t.urgentHint}</p>
+          <div className="choice-grid emergency">
+            {info.emergency_signs.map((s) => (
+              <button key={s.key} type="button" className={`choice-card ${signs.includes(s.key) ? "on" : ""}`}
+                      aria-pressed={signs.includes(s.key)} disabled={!!emergencyId && signs.includes(s.key)}
+                      onClick={() => toggle(signs, setSigns, s.key)}>
+                <SymptomIcon name={s.icon} />
+                <span>{s.text}</span>
+                {signs.includes(s.key) && <Check aria-hidden className="tick" size={26} />}
+              </button>
+            ))}
           </div>
-        )}
+          {signs.length > 0 && (
+            <div className="urgent-box" role="alert" ref={urgentBox}>
+              <p><TriangleAlert aria-hidden size={24} /> <strong>{t.urgentBoxTitle}</strong> {emergencyId ? t.emergencyAfter : t.urgentBoxText}</p>
+              <a className="big-button danger call" href={`tel:${info.emergency_number}`}>
+                <Phone aria-hidden size={30} />
+                <span>{t.callNow}</span>
+              </a>
+            </div>
+          )}
+        </section>
+
+        <section className="feel-section" aria-labelledby="symptoms-h">
+          <h2 id="symptoms-h">{t.symptomsHeading}</h2>
+          <p className="hint">{t.picturesHint}</p>
+          <div className="choice-grid">
+            {info.pictures.map((p) => (
+              <button key={p.key} type="button" className={`choice-card ${pictures.includes(p.key) ? "on" : ""}`}
+                      aria-pressed={pictures.includes(p.key)} onClick={() => toggle(pictures, setPictures, p.key)}>
+                <SymptomIcon name={p.icon} />
+                <span>{p.label}</span>
+                {pictures.includes(p.key) && <Check aria-hidden className="tick" size={26} />}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="feel-section" aria-labelledby="words-h">
+          <h2 id="words-h">{t.wordsHeading}</h2>
+          <p className="hint">{t.wordsHint}</p>
+          <textarea className="concern" rows={4} maxLength={2000} placeholder={t.concernPlaceholder} value={concern}
+                    aria-labelledby="words-h" onChange={(e) => setConcern(e.target.value)} />
+          <VoiceButton onText={addWords} />
+        </section>
+
         <ErrorNote message={error} />
-        <BigButton disabled={busy} onClick={loadQuestions}>
-          {busy ? t.loading : pictures.length || concern.trim() ? t.next : t.iFeelFine}
-        </BigButton>
+        <div className="next-row">
+          <BigButton disabled={busy} onClick={fromFeel}>{busy ? t.loading : anything ? t.next : t.iFeelFine}</BigButton>
+        </div>
       </Screen>
+    );
+  }
+
+  // ---- 2. check the medicine list ----
+  if (step === "medicines") {
+    return (
+      <>
+        <Medicines onBack={goBack} onNext={fromMedicines} steps={steps} />
+        <ErrorNote message={error} />
+      </>
     );
   }
 
@@ -264,33 +263,21 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     );
   }
 
-  // ---- 4. own words, then who is helping ----
-  if (step === "concern") {
-    return (
-      <Screen title={t.concernTitle} speakText={`${t.concernTitle} ${t.concernHint}`} onBack={goBack} steps={steps}>
-        <p className="lead">{t.concernHint}</p>
-        <textarea className="concern" rows={5} maxLength={2000} placeholder={t.concernPlaceholder} value={concern}
-                  aria-label={t.concernTitle} onChange={(e) => setConcern(e.target.value)} />
-        <VoiceButton onText={addWords} />
-        <BigButton onClick={() => setStep("review")}>{t.next}</BigButton>
-      </Screen>
-    );
-  }
-
-  // ---- 5. review and send ----
+  // ---- 4. check and send ----
   if (step === "review") {
     const yes = questions.filter((q) => answers[q.key] === "yes");
     const felt = pictures.map((k) => pictureLabels[k] ?? k);
-    // only plain-word symptoms, only if the words have not changed since we read them
-    const noted = understoodFor === concern
-      ? understood.filter((u) => pictureLabels[u.key] && !pictures.includes(u.key)).map((u) => u.label) : [];
-    const nothing = !yes.length && !felt.length && !concern.trim();
-    const spoken = [t.reviewTitle, felt.length ? `${t.youFeel} ${felt.join(", ")}` : "",
+    const urgent = signs.map((k) => signText[k] ?? k);
+    const noted = understood.filter((u) => pictureLabels[u.key] && !pictures.includes(u.key)).map((u) => u.label);
+    const nothing = !urgent.length && !yes.length && !felt.length && !concern.trim();
+    const spoken = [t.reviewTitle, urgent.length ? `${t.urgentHeading} ${urgent.join(", ")}` : "",
+      felt.length ? `${t.youFeel} ${felt.join(", ")}` : "",
       yes.length ? `${t.youAnsweredYes} ${yes.map((q) => q.text).join(" ")}` : "",
       nothing ? t.noProblems : "", t.reviewIntro].join(". ");
     return (
       <Screen title={t.reviewTitle} speakText={spoken} onBack={goBack} steps={steps}>
         <div className="review">
+          {urgent.length > 0 && (<><h2>{t.urgentHeading}</h2><ul>{urgent.map((l) => <li key={l}>{l}</li>)}</ul></>)}
           {felt.length > 0 && (<><h2>{t.youFeel}</h2><ul>{felt.map((l) => <li key={l}>{l}</li>)}</ul></>)}
           {yes.length > 0 && (<><h2>{t.youAnsweredYes}</h2><ul>{yes.map((q) => <li key={q.key}>{q.text}</li>)}</ul></>)}
           {concern.trim() && (<><h2>{t.yourWords}</h2><p className="quote">{concern}</p></>)}
@@ -304,7 +291,7 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
         </label>
         <p className="lead">{t.reviewIntro}</p>
         <ErrorNote message={error} />
-        <BigButton icon={<Send aria-hidden size={28} />} disabled={busy} onClick={() => submit()}>
+        <BigButton icon={<Send aria-hidden size={28} />} disabled={busy} onClick={send}>
           {busy ? t.sending : t.send}
         </BigButton>
       </Screen>
@@ -315,7 +302,7 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     <Screen title={t.thankYou} speakText={`${t.thankYou}. ${result?.message ?? ""}`}>
       <p className="lead">{result?.message}</p>
       <div className="stack">
-        {!info.has_medications && <BigButton kind="secondary" onClick={onMedicines}>{t.addMedsAfter}</BigButton>}
+        <BigButton kind="secondary" onClick={onMedicines}>{t.myMedicines}</BigButton>
         <BigButton onClick={onHome}>{t.goHome}</BigButton>
       </div>
     </Screen>

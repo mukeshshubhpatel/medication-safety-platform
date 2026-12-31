@@ -198,3 +198,14 @@ h2 { font-size: 1.15rem; margin: 1rem 0 0.4rem; }
 .hint-box { background: var(--wait-soft); color: var(--wait); border-radius: 12px; padding: 0.7rem 0.9rem; margin: -0.5rem 0 1rem; }
 .helper-field { margin: 1rem 0; }
 .helper-field span { display: block; font-weight: 700; margin-bottom: 0.4rem; }
+
+/* one-page "How do you feel today?" */
+.feel-section { margin: 0 0 1.75rem; }
+.feel-section h2 { font-size: 1.35rem; margin: 0 0 0.3rem; }
+.feel-section .hint { margin: 0 0 0.8rem; }
+.feel-section.urgent { background: #fdf0ef; border: 2px solid #f1c4c0; border-radius: var(--radius); padding: 1rem; }
+.feel-section.urgent h2 { color: var(--danger-dark); }
+.urgent-box { margin-top: 1rem; }
+.urgent-box p { color: var(--danger-dark); font-size: 1.1rem; margin: 0 0 0.75rem; }
+.urgent-box p svg { vertical-align: -5px; margin-right: 0.25rem; }
+.next-row { position: sticky; bottom: 0; padding: 0.75rem 0 1rem; background: linear-gradient(transparent, var(--bg) 30%); }

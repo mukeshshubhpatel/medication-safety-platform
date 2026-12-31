@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CircleCheck, Clock, Pill, Plus } from "lucide-react";
 import { api, ApiError, type Medicine } from "./api";
 import { t } from "./strings";
@@ -6,7 +6,8 @@ import { BigButton, ErrorNote, Screen, errorText } from "./ui";
 
 type Suggestion = { name: string; rxcui: string | null };
 
-export function Medicines({ onBack }: { onBack: () => void }) {
+/** The medicine list. Inside the check-in it gets the step bar and a Next button (onNext). */
+export function Medicines({ onBack, onNext, steps }: { onBack: () => void; onNext?: () => void; steps?: ReactNode }) {
   const [meds, setMeds] = useState<Medicine[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [stopping, setStopping] = useState<Medicine | null>(null);
@@ -50,11 +51,12 @@ export function Medicines({ onBack }: { onBack: () => void }) {
   const spoken = `${t.medsTitle}. ${active.map((m) => `${m.name} ${m.dose}`).join(". ") || t.medsEmpty}`;
 
   return (
-    <Screen title={t.medsTitle} speakText={spoken} onBack={onBack}>
+    <Screen title={onNext ? t.medsCheckTitle : t.medsTitle} speakText={spoken} onBack={onBack} steps={steps}>
       <ErrorNote message={error} />
       {meds === null ? <p>{t.loading}</p> : (
         <>
-          <p className="lead">{active.length ? t.medsIntro : t.medsEmpty}</p>
+          <p className="lead">{onNext ? (active.length ? t.medsCheckIntro : t.medsCheckEmpty)
+            : active.length ? t.medsIntro : t.medsEmpty}</p>
           <ul className="med-list">
             {active.map((m) => (
               <li key={m.id} className="med-card">
@@ -73,12 +75,18 @@ export function Medicines({ onBack }: { onBack: () => void }) {
               </li>
             ))}
           </ul>
-          <BigButton icon={<Plus aria-hidden size={28} />} onClick={() => setAdding(true)}>{t.addMedicine}</BigButton>
+          <BigButton icon={<Plus aria-hidden size={28} />} kind={onNext ? "secondary" : "primary"}
+                     onClick={() => setAdding(true)}>{t.addMedicine}</BigButton>
           {stopped.length > 0 && (
             <details className="stopped">
               <summary>{t.stoppedMeds} ({stopped.length})</summary>
               <ul>{stopped.map((m) => <li key={m.id}>{m.name} {m.dose}</li>)}</ul>
             </details>
+          )}
+          {onNext && (
+            <div className="next-row">
+              <BigButton onClick={onNext}>{active.length ? t.medsRight : t.next}</BigButton>
+            </div>
           )}
         </>
       )}
