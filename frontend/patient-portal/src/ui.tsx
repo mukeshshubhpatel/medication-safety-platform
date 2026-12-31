@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Activity, Bone, Brain, CircleAlert, CupSoda, Droplet, Droplets, Footprints, HeartCrack, Moon,
-  Pill, Shell, Toilet, Volume2, VolumeX, Waves, Wind, Zap, type LucideIcon,
+  Activity, Bed, Bone, Brain, CircleAlert, CupSoda, Droplet, Droplets, Eye, Footprints, Frown, Hand, HeartCrack,
+  Hourglass, MessageCircle, Mic, Moon, Pill, ScanFace, Shell, Square, Toilet, Utensils, Volume2, VolumeX, Waves,
+  Wind, Zap, type LucideIcon,
 } from "lucide-react";
 import { t } from "./strings";
 
@@ -50,12 +51,56 @@ export function ReadAloud({ text }: { text: string }) {
   );
 }
 
+// ---- speak instead of type (the browser's speech-to-text) ----
+// Chrome and Edge send the recording to their own speech service to turn it into text;
+// the button is hidden where the browser has no speech-to-text (Firefox).
+
+type Recognizer = {
+  lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void; abort: () => void;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null; onerror: (() => void) | null;
+};
+const SpeechToText: (new () => Recognizer) | undefined = typeof window === "undefined" ? undefined
+  : (window as unknown as Record<string, new () => Recognizer>).SpeechRecognition
+    ?? (window as unknown as Record<string, new () => Recognizer>).webkitSpeechRecognition;
+
+export function VoiceButton({ onText }: { onText: (text: string) => void }) {
+  const [on, setOn] = useState(false);
+  const rec = useRef<Recognizer | null>(null);
+  useEffect(() => () => rec.current?.abort(), []);
+  if (!SpeechToText) return null;
+  const start = () => {
+    stopSpeaking();
+    const r = new SpeechToText();
+    r.lang = "en-US";
+    r.interimResults = false;
+    r.continuous = false;
+    r.onresult = (e) => {
+      const text = Array.from(e.results).map((x) => x[0].transcript).join(" ").trim();
+      if (text) onText(text);
+    };
+    r.onend = () => setOn(false);
+    r.onerror = () => setOn(false);
+    rec.current = r;
+    r.start();
+    setOn(true);
+  };
+  return (
+    <button type="button" className="voice-button" aria-pressed={on} onClick={on ? () => rec.current?.stop() : start}>
+      {on ? <Square aria-hidden size={26} /> : <Mic aria-hidden size={26} />}
+      <span>{on ? t.listening : t.speakInstead}</span>
+    </button>
+  );
+}
+
 // ---- icons for picture cards and emergency signs ----
 
 const ICONS: Record<string, LucideIcon> = {
   nausea: Waves, stomach: Shell, toilet: Toilet, shaky: Zap, dizzy: Brain, head: CircleAlert,
   tired: Moon, muscle: Bone, legs: Footprints, cough: Wind, drop: Droplet, glass: CupSoda,
   wind: Wind, swelling: Droplets, heart: HeartCrack, faint: Activity,
+  skin: ScanFace, hand: Hand, eye: Eye, hourglass: Hourglass, food: Utensils, bed: Bed, sad: Frown,
+  other: MessageCircle,
 };
 
 export function SymptomIcon({ name, size = 44 }: { name: string; size?: number }) {

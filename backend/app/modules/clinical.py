@@ -16,7 +16,7 @@ from ..core.db import utcnow
 from ..core.permissions import DB, CurrentClinician, care_team_patient_ids, require_patient_access
 from ..intelligence import causality, emergency, evidence, interactions, triage
 from ..intelligence.drug_info import drug_info
-from ..intelligence.symptom_pictures import SYMPTOM_PICTURES
+from ..intelligence.symptom_pictures import SYMPTOM_PICTURES, symptoms_in_text
 from ..models import (AdverseEventCase, CaseEvent, CaseEvidence, CausalityAssessment, Checkin, Clinician, Medication,
                       MedicationChange, Patient, PatientMedication, User, audit)
 from ..models.medications import ACTIVE
@@ -163,6 +163,7 @@ def case_detail(case_id: str, db: DB, clinician: CurrentClinician):
         "checkin": {"id": ch.id, "submitted_at": ch.submitted_at, "helper_name": ch.helper_name,
                     "concern": ch.concern, "emergency_signs": [SIGN_TEXT.get(k, k) for k in ch.emergency_signs],
                     "pictures": [PICTURE_TEXT.get(k, k) for k in ch.picture_keys],
+                    "words_symptoms": [t["label"] for t in symptoms_in_text(ch.concern or "")],
                     "medications_at_checkin": ch.medications, "answers": answers},
         "linked_medications": triage.possible_culprits(ch.answers),
         "medications": [_medication_view(db, m) for m in meds],
@@ -196,7 +197,7 @@ def build_evidence(case_id: str, body: EvidenceIn, db: DB, clinician: CurrentCli
     meds = db.scalars(select(PatientMedication).where(PatientMedication.patient_id == patient.id,
                                                       PatientMedication.status == ACTIVE)).all()
     names = list(dict.fromkeys(m.name for m in meds))
-    symptoms = evidence.case_symptoms(ch.answers, ch.emergency_signs)
+    symptoms = evidence.case_symptoms(ch.answers, ch.emergency_signs, ch.picture_keys, ch.concern or "")
     result = evidence.build(db, {"age": patient.age(), "sex": patient.sex, "conditions": patient.conditions},
                             symptoms, names, ch.concern or "", use_ai=body.use_ai)
     ai = result.get("ai") or {}

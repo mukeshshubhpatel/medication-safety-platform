@@ -70,6 +70,11 @@ export function CaseView({ id, me }: { id: string; me: { clinician_id: string } 
           <Panel title="What the patient reported">
             {ch.pictures.length > 0 && <p><strong>Tapped pictures:</strong> {ch.pictures.join(", ")}</p>}
             {ch.concern && <blockquote>“{ch.concern}”</blockquote>}
+            {(ch.words_symptoms?.length ?? 0) > 0 && (
+              <p className="words-symptoms"><strong>Found in their words:</strong>{" "}
+                {ch.words_symptoms!.map((w) => <span key={w} className="chip">{w}</span>)}
+              </p>
+            )}
             <table className="answers">
               <thead><tr><th>Question</th><th>Answer</th><th>Details</th><th>Linked medicines</th></tr></thead>
               <tbody>

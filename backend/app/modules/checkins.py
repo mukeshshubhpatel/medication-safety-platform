@@ -11,7 +11,7 @@ from sqlalchemy import select
 from ..core.config import get_settings
 from ..core.permissions import DB, CurrentPatient
 from ..intelligence import emergency, questions, triage
-from ..intelligence.symptom_pictures import PICTURE_KEYS, SYMPTOM_PICTURES, complaint_from_pictures
+from ..intelligence.symptom_pictures import PICTURE_KEYS, SYMPTOM_PICTURES, complaint_from_pictures, symptoms_in_text
 from ..models import AdverseEventCase, CaseEvent, Checkin, PatientMedication, audit
 from ..models.medications import ACTIVE
 from ..models.reports import CLOSED, NEW, RESOLVED
@@ -59,11 +59,14 @@ def _modules(meds: list[PatientMedication]) -> list[dict]:
 # Every symptom gets "how bad" and "did you need care", so a very bad or care-needing
 # common symptom is triaged urgent too (the T2DM survey asked these for serious items only).
 EVERY_SYMPTOM_FOLLOWUPS = [f for f in questions.GENERIC_SERIOUS_FOLLOWUPS if f["id"] in ("severity", "care_sought")]
+# When it started helps the clinician line the symptom up with a medicine start or dose change.
+STARTED_FOLLOWUP = {"id": "started", "text": "When did it start?", "type": "choice",
+                    "options": ["Today", "A few days ago", "A week or more ago"]}
 
 
 def _followups(m: dict) -> list[dict]:
     generic = questions.GENERIC_SERIOUS_FOLLOWUPS if m["tier"] == "serious" else EVERY_SYMPTOM_FOLLOWUPS
-    return generic + m.get("extra_followups", [])
+    return generic[:1] + [STARTED_FOLLOWUP] + generic[1:] + m.get("extra_followups", [])
 
 
 def _complaint(picture_keys: list[str], concern: str) -> str:
@@ -87,7 +90,8 @@ def build_questions(body: QuestionRequest, db: DB, patient: CurrentPatient):
     top = questions.select_survey(modules, complaint=_complaint(body.picture_keys, body.concern),
                                   conditions=patient.conditions, age=patient.age(), k=SURVEY_LENGTH)
     return {"questions": [{"key": m["key"], "tier": m["tier"], "text": m["question"], "followups": _followups(m)}
-                          for m in top]}
+                          for m in top],
+            "understood": symptoms_in_text(body.concern)}
 
 
 @router.post("/checkins", status_code=201)

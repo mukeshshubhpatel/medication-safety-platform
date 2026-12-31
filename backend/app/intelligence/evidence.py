@@ -31,6 +31,7 @@ from ..models import DrugLabel
 from .emergency import EMERGENCY_SIGNS
 from .questions import CANONICAL_ADE
 from .side_effect_rules import match_rule
+from .symptom_pictures import symptoms_in_text
 from .triage import label as key_label
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,13 @@ EXTRA_TERMS: dict[str, list[str]] = {
     "nausea_vomiting": ["nausea", "vomiting"],
     "diarrhea": ["diarrhea"],
     "headache": ["headache"],
+    "rash_itching": ["rash", "pruritus", "urticaria", "dermatitis", "erythema", "itch"],
+    "nerve_damage": ["neuropathy peripheral", "peripheral neuropathy", "paraesthesia", "hypoaesthesia"],
+    "vision_changes": ["vision blurred", "visual impairment", "blurred vision"],
+    "constipation": ["constipation"],
+    "decreased_appetite": ["decreased appetite", "anorexia"],
+    "insomnia": ["insomnia", "sleep disorder"],
+    "mood_changes": ["depression", "depressed mood", "anxiety"],
 }
 SIGN_TEXT = {s["key"]: s["text"] for s in EMERGENCY_SIGNS}
 
@@ -190,7 +198,10 @@ def _label_hits(row: DrugLabel, terms: list[str], qvec: list[float] | None, k: i
 
 
 # ── Building the evidence ───────────────────────────────────────────────────
-def case_symptoms(answers: list[dict], emergency_signs: list[str]) -> list[dict]:
+def case_symptoms(answers: list[dict], emergency_signs: list[str], picture_keys: list[str] = (),
+                  concern: str = "") -> list[dict]:
+    """Every symptom the patient raised: emergency signs, Yes / Not sure answers, tapped
+    pictures that no answer covers, and symptoms found in their own words."""
     out = [{"key": k, "label": SIGN_TEXT.get(k, key_label(k)), "answer": "emergency sign"} for k in emergency_signs]
     for a in answers:
         if a.get("answer") in ("yes", "not_sure"):
@@ -198,6 +209,16 @@ def case_symptoms(answers: list[dict], emergency_signs: list[str]) -> list[dict]
                         "answer": "yes" if a["answer"] == "yes" else "not sure",
                         "followups": a.get("followups") or {},
                         "rule_medicines": a.get("triggering_medications") or []})
+    answered_no = {a["key"] for a in answers if a.get("answer") == "no"}
+    seen = {s["key"] for s in out} | answered_no
+    for k in picture_keys or []:
+        if k not in seen:
+            out.append({"key": k, "label": key_label(k), "answer": "tapped picture"})
+            seen.add(k)
+    for t in symptoms_in_text(concern, already=seen):
+        if t["key"] not in seen:
+            out.append({"key": t["key"], "label": key_label(t["key"]), "answer": "own words"})
+            seen.add(t["key"])
     return out
 
 

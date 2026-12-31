@@ -43,7 +43,7 @@ export type CaseDetail = {
           created_at: string; updated_at: string; assigned_to: { id: string; name: string } | null };
   patient: PatientSummary;
   checkin: { id: string; submitted_at: string; helper_name: string | null; concern: string;
-             emergency_signs: string[]; pictures: string[]; medications_at_checkin: { name: string; dose: string }[];
+             emergency_signs: string[]; pictures: string[]; words_symptoms?: string[]; medications_at_checkin: { name: string; dose: string }[];
              answers: CheckinAnswer[] };
   linked_medications: Record<string, string[]>;
   medications: MedicationView[];

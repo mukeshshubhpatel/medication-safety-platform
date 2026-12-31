@@ -470,7 +470,7 @@ COMPLAINT_TERMS: dict[str, list[str]] = {
     "vision_changes": ["vision", "yellow", "halo", "blurr"],
     "nausea_vomiting": ["nause", "vomit", "sick to"],
     "diarrhea": ["diarr", "loose stool", "watery stool"],
-    "constipation": ["constipat"],
+    "constipation": ["constipat", "hard to poop", "can't poop", "cannot poop", "cant poop"],
     "stomach_discomfort": ["stomach", "bloat", "gas", "indigestion"],
     "decreased_appetite": ["appetite"],
     "weight_gain": ["weight gain", "gained weight"],
@@ -497,6 +497,7 @@ COMPLAINT_TERMS: dict[str, list[str]] = {
     "drowsiness": ["drows", "sleepy", "sedat"],
     "muscle_cramps": ["cramp"],
     "dry_mouth": ["dry mouth"],
+    "rash_itching": ["rash", "itch", "hives"],
 }
 
 _NEGATIONS = ("no ", "not ", "denies ", "without ", "never ")

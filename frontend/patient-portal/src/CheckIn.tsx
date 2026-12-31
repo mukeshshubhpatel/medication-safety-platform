@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, CircleHelp, Phone, Send, X } from "lucide-react";
 import { api, type Question, type StartInfo } from "./api";
 import { t } from "./strings";
-import { BigButton, ErrorNote, Screen, SymptomIcon, errorText } from "./ui";
+import { BigButton, ErrorNote, Screen, SymptomIcon, VoiceButton, errorText } from "./ui";
 
 type Answer = "yes" | "no" | "not_sure";
 type Step = "emergency" | "call" | "nomeds" | "pictures" | "questions" | "concern" | "helper" | "review" | "done";
@@ -19,6 +19,9 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
   const [cursor, setCursor] = useState<Cursor>({ qi: 0, fi: -1 });
   const [trail, setTrail] = useState<Cursor[]>([]);
   const [concern, setConcern] = useState("");
+  const [ownWords, setOwnWords] = useState(false); // the "Something else" card is open
+  const [understood, setUnderstood] = useState<{ key: string; label: string }[]>([]);
+  const [understoodFor, setUnderstoodFor] = useState("");
   const [helper, setHelper] = useState("");
   const [result, setResult] = useState<{ message: string } | null>(null);
   const [error, setError] = useState("");
@@ -57,8 +60,11 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     setBusy(true);
     setError("");
     try {
-      const r = await api<{ questions: Question[] }>("/checkins/questions", { body: { picture_keys: pictures } });
+      const r = await api<{ questions: Question[]; understood: { key: string; label: string }[] }>(
+        "/checkins/questions", { body: { picture_keys: pictures, concern } });
       setQuestions(r.questions);
+      setUnderstood(r.understood ?? []);
+      setUnderstoodFor(concern);
       setCursor({ qi: 0, fi: -1 });
       setTrail([]);
       setStep(r.questions.length ? "questions" : "concern");
@@ -95,6 +101,8 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     if (step === "concern" && questions.length) setStep("questions");
     else setStep(prev[step] ?? "emergency");
   };
+
+  const addWords = (text: string) => setConcern((c) => (c.trim() ? `${c.trim()} ${text}` : text));
 
   const pictureLabels = useMemo(
     () => Object.fromEntries((info?.pictures ?? []).map((p) => [p.key, p.label])), [info]);
@@ -173,10 +181,24 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
               {pictures.includes(p.key) && <Check aria-hidden className="tick" size={26} />}
             </button>
           ))}
+          <button type="button" className={`choice-card ${ownWords ? "on" : ""}`} aria-pressed={ownWords}
+                  aria-expanded={ownWords} onClick={() => setOwnWords((v) => !v)}>
+            <SymptomIcon name="other" />
+            <span>{t.somethingElse}</span>
+            {ownWords && <Check aria-hidden className="tick" size={26} />}
+          </button>
         </div>
+        {ownWords && (
+          <div className="own-words">
+            <p className="lead">{t.somethingElseHint}</p>
+            <textarea className="concern" rows={4} maxLength={2000} placeholder={t.concernPlaceholder} value={concern}
+                      aria-label={t.somethingElse} autoFocus onChange={(e) => setConcern(e.target.value)} />
+            <VoiceButton onText={addWords} />
+          </div>
+        )}
         <ErrorNote message={error} />
         <BigButton disabled={busy} onClick={loadQuestions}>
-          {busy ? t.loading : pictures.length ? t.next : t.iFeelFine}
+          {busy ? t.loading : pictures.length || concern.trim() ? t.next : t.iFeelFine}
         </BigButton>
       </Screen>
     );
@@ -215,7 +237,11 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
         {f.type === "choice" && (
           <div className="stack">
             {f.options?.map((o) => (
-              <BigButton key={o} kind={current === o ? "primary" : "secondary"} onClick={() => pick(o)}>{o}</BigButton>
+              <BigButton key={o} kind={current === o ? "primary" : "secondary"} onClick={() => pick(o)}
+                         icon={f.id === "severity" && t.howBadFaces[o]
+                           ? <span className="face" aria-hidden>{t.howBadFaces[o]}</span> : undefined}>
+                {o}
+              </BigButton>
             ))}
           </div>
         )}
@@ -243,6 +269,7 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
         <p className="lead">{t.concernHint}</p>
         <textarea className="concern" rows={5} maxLength={2000} placeholder={t.concernPlaceholder} value={concern}
                   aria-label={t.concernTitle} onChange={(e) => setConcern(e.target.value)} />
+        <VoiceButton onText={addWords} />
         <BigButton onClick={() => setStep("helper")}>{t.next}</BigButton>
       </Screen>
     );
@@ -262,6 +289,9 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
   if (step === "review") {
     const yes = questions.filter((q) => answers[q.key] === "yes");
     const felt = pictures.map((k) => pictureLabels[k] ?? k);
+    // only plain-word symptoms, only if the words have not changed since we read them
+    const noted = understoodFor === concern
+      ? understood.filter((u) => pictureLabels[u.key] && !pictures.includes(u.key)).map((u) => u.label) : [];
     const nothing = !yes.length && !felt.length && !concern.trim();
     const spoken = [t.reviewTitle, felt.length ? `${t.youFeel} ${felt.join(", ")}` : "",
       yes.length ? `${t.youAnsweredYes} ${yes.map((q) => q.text).join(" ")}` : "",
@@ -272,6 +302,7 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
           {felt.length > 0 && (<><h2>{t.youFeel}</h2><ul>{felt.map((l) => <li key={l}>{l}</li>)}</ul></>)}
           {yes.length > 0 && (<><h2>{t.youAnsweredYes}</h2><ul>{yes.map((q) => <li key={q.key}>{q.text}</li>)}</ul></>)}
           {concern.trim() && (<><h2>{t.yourWords}</h2><p className="quote">{concern}</p></>)}
+          {noted.length > 0 && (<><h2>{t.fromYourWords}</h2><ul>{noted.map((l) => <li key={l}>{l}</li>)}</ul></>)}
           {nothing && <p className="lead">{t.noProblems}</p>}
         </div>
         <p className="lead">{t.reviewIntro}</p>

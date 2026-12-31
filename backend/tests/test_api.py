@@ -96,7 +96,7 @@ def test_start_screen_lists_emergency_signs_and_pictures(client):
     r = client.get(f"{API}/checkins/start", headers=patient_login(client, 3)).json()
     assert r["emergency_number"] == "911"
     assert {s["key"] for s in r["emergency_signs"]} >= {"trouble_breathing", "chest_pain"}
-    assert len(r["pictures"]) == 12 and r["has_medications"] is True
+    assert len(r["pictures"]) == 19 and r["has_medications"] is True
 
 
 def test_questions_are_personal_and_never_name_a_medicine(client):
