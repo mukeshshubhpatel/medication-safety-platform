@@ -110,8 +110,8 @@ export function SymptomIcon({ name, size = 44 }: { name: string; size?: number }
 
 // ---- layout ----
 
-export function Screen({ title, speakText, onBack, children }: {
-  title: string; speakText?: string; onBack?: () => void; children: ReactNode;
+export function Screen({ title, speakText, onBack, steps, children }: {
+  title: string; speakText?: string; onBack?: () => void; steps?: ReactNode; children: ReactNode;
 }) {
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -125,9 +125,25 @@ export function Screen({ title, speakText, onBack, children }: {
         ) : <span />}
         <ReadAloud text={speakText ?? title} />
       </div>
+      {steps}
       <h1>{title}</h1>
       {children}
     </main>
+  );
+}
+
+// ---- where am I: a short step bar for the check-in ----
+
+export function Steps({ names, current }: { names: string[]; current: number }) {
+  return (
+    <ol className="steps" aria-label={t.stepOf(current + 1, names.length)}>
+      {names.map((n, i) => (
+        <li key={n} className={i < current ? "done" : i === current ? "now" : ""} aria-current={i === current ? "step" : undefined}>
+          <span className="dot" aria-hidden>{i < current ? "✓" : i + 1}</span>
+          <span className="name">{n}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

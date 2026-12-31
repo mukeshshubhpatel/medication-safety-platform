@@ -2,6 +2,7 @@
 questions, submission, and the patient's own report history."""
 from __future__ import annotations
 
+from datetime import timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
@@ -9,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..core.config import get_settings
+from ..core.db import utcnow
 from ..core.permissions import DB, CurrentPatient
 from ..intelligence import emergency, questions, triage
 from ..intelligence.symptom_pictures import PICTURE_KEYS, SYMPTOM_PICTURES, complaint_from_pictures, symptoms_in_text
@@ -45,6 +47,8 @@ class CheckinSubmit(BaseModel):
     concern: str = Field(default="", max_length=2000)
     answers: list[Answer] = Field(default_factory=list, max_length=40)
     helper_name: str | None = Field(default=None, max_length=120)
+    # After an emergency-only report, the rest of the check-in is added to that same report.
+    add_to: str | None = Field(default=None, max_length=64)
 
 
 def _active_meds(db, patient) -> list[PatientMedication]:
@@ -122,6 +126,10 @@ def submit(body: CheckinSubmit, db: DB, patient: CurrentPatient):
                 priority = "review"
     reasons = [r for r in reasons if r != "No symptoms reported"] or reasons
 
+    earlier = _emergency_report(db, patient, body.add_to)
+    if earlier:
+        return _add_details(db, patient, earlier, body, meds, asked, answers, pictures, concern)
+
     checkin = Checkin(patient_id=patient.id, submitted_by_id=patient.user_id, helper_name=body.helper_name,
                       medications=[{"name": m.name, "dose": m.dose} for m in meds], questions=asked,
                       answers=answers, emergency_signs=signs, picture_keys=pictures, concern=concern)
@@ -144,6 +152,43 @@ def submit(body: CheckinSubmit, db: DB, patient: CurrentPatient):
             "message": emergency.EMERGENCY_MESSAGE if signs else
             ("Thank you. Your care team will look at this." if case else
              "Thank you. You told us you are feeling fine.")}
+
+
+ADD_DETAILS_WINDOW = timedelta(hours=2)
+
+
+def _emergency_report(db, patient, checkin_id: str | None) -> Checkin | None:
+    """The patient's own emergency-only report from the last two hours, if that is what add_to names."""
+    if not checkin_id:
+        return None
+    ch = db.get(Checkin, checkin_id)
+    if (not ch or ch.patient_id != patient.id or not ch.emergency_signs
+            or ch.answers or ch.picture_keys or (ch.concern or "").strip()):  # details already added
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That report cannot be added to.")
+    submitted = ch.submitted_at if ch.submitted_at.tzinfo else ch.submitted_at.replace(tzinfo=timezone.utc)
+    if utcnow() - submitted > ADD_DETAILS_WINDOW:
+        return None  # too old: the details become a new report
+    return ch
+
+
+def _add_details(db, patient, ch: Checkin, body: CheckinSubmit, meds, asked, answers, pictures, concern) -> dict:
+    """Add how the patient feels to their emergency report. It stays urgent."""
+    ch.questions, ch.answers, ch.picture_keys, ch.concern = asked, answers, pictures, concern
+    ch.medications = [{"name": m.name, "dose": m.dose} for m in meds]
+    ch.helper_name = body.helper_name or ch.helper_name
+    _, reasons = triage.triage(answers, concern=concern, emergency_signs=ch.emergency_signs)
+    reasons += [f"Tapped picture: {triage.label(k)}" for k in pictures
+                if not any(a["key"] == k and a["answer"] in ("yes", "not_sure") for a in answers)]
+    reasons = [r for r in reasons if r != "No symptoms reported"]
+    case = db.scalar(select(AdverseEventCase).where(AdverseEventCase.checkin_id == ch.id))
+    if case:
+        case.triage_reasons = reasons
+        db.add(CaseEvent(case_id=case.id, actor_id=patient.user_id, kind="note",
+                         text="Patient added how they feel to this emergency report"))
+    audit.record(db, patient.user_id, "checkin.add_details", "checkin", ch.id)
+    db.commit()
+    return {"checkin_id": ch.id, "case_id": case.id if case else None, "priority": "urgent", "emergency": True,
+            "message": "Thank you. We added this to your report. If you have not called 911 yet, call now."}
 
 
 @router.get("/patients/me/reports")

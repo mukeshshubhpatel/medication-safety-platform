@@ -69,3 +69,23 @@ def test_words_and_pictures_reach_the_clinician(client, pharmacist):
         assert how["nerve_damage"] == "own words"
     gaba = [pr for pr in ev["pairs"] if pr["medicine"] == "Gabapentin" and pr["symptom_key"] == "nerve_damage"]
     assert all(pr["support"] for pr in gaba)
+
+
+def test_details_after_an_emergency_join_the_same_report(client, pharmacist):
+    p = patient_login(client, 5)
+    first = client.post(f"{API}/checkins", headers=p, json={"emergency_signs": ["chest_pain"]}).json()
+    assert first["priority"] == "urgent" and first["case_id"]
+    more = client.post(f"{API}/checkins", headers=p, json={
+        "add_to": first["checkin_id"], "picture_keys": ["dizziness"], "concern": "I feel dizzy and tired"}).json()
+    assert more["case_id"] == first["case_id"] and more["priority"] == "urgent"
+    detail = client.get(f"{API}/clinical/cases/{first['case_id']}", headers=pharmacist).json()
+    assert detail["checkin"]["concern"] == "I feel dizzy and tired"
+    assert detail["case"]["priority"] == "urgent"
+    assert any(r.startswith("Emergency warning sign") for r in detail["case"]["reasons"])
+    assert any("added how they feel" in t["text"] for t in detail["timeline"])
+    # it can only be done once, and only by the same patient
+    again = client.post(f"{API}/checkins", headers=p, json={"add_to": first["checkin_id"], "concern": "x"})
+    assert again.status_code == 400
+    other = patient_login(client, 6)
+    assert client.post(f"{API}/checkins", headers=other,
+                       json={"add_to": first["checkin_id"], "concern": "x"}).status_code == 400
