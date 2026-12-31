@@ -209,3 +209,6 @@ h2 { font-size: 1.15rem; margin: 1rem 0 0.4rem; }
 .urgent-box p { color: var(--danger-dark); font-size: 1.1rem; margin: 0 0 0.75rem; }
 .urgent-box p svg { vertical-align: -5px; margin-right: 0.25rem; }
 .next-row { position: sticky; bottom: 0; padding: 0.75rem 0 1rem; background: linear-gradient(transparent, var(--bg) 30%); }
+.hint-box.urgent-sent { background: #fdf0ef; color: var(--danger-dark); margin: 0 0 1.25rem; }
+.steps li { min-width: 0; }
+.steps .name { font-size: 0.8rem; }

@@ -5,22 +5,22 @@ import { Medicines } from "./Medicines";
 import { t } from "./strings";
 import { BigButton, ErrorNote, Screen, Steps, SymptomIcon, VoiceButton, errorText } from "./ui";
 
-// The check-in is four steps, always in this order:
-//   1. feel      - urgent signs, symptom pictures and the patient's own words, all on one page
-//   2. medicines - check the medicine list (the questions depend on it)
-//   3. questions - personal questions, one per screen
-//   4. review    - check and send
-// An urgent sign never ends the check-in: the Call 911 button shows at once on the page, the care
-// team is told when the patient taps Next, and the rest is added to that same urgent report.
+// The check-in is five steps, always in this order:
+//   1. safety    - urgent signs; tapping one shows Call 911 at once, and Next tells the care team
+//   2. feel      - every symptom picture and the patient's own words (type or speak), on one page
+//   3. medicines - check the medicine list (the questions depend on it)
+//   4. questions - personal questions, one per screen
+//   5. review    - check and send
+// An urgent sign never ends the check-in: everything after it is added to that same urgent report.
 
 type Answer = "yes" | "no" | "not_sure";
-type Step = "feel" | "medicines" | "questions" | "review" | "done";
-const STEP_INDEX: Record<Step, number> = { feel: 0, medicines: 1, questions: 2, review: 3, done: 3 };
+type Step = "safety" | "feel" | "medicines" | "questions" | "review" | "done";
+const STEP_INDEX: Record<Step, number> = { safety: 0, feel: 1, medicines: 2, questions: 3, review: 4, done: 4 };
 type Cursor = { qi: number; fi: number }; // fi = -1 is the main question, 0.. are its follow-ups
 
 export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicines: () => void }) {
   const [info, setInfo] = useState<StartInfo | null>(null);
-  const [step, setStep] = useState<Step>("feel");
+  const [step, setStep] = useState<Step>("safety");
   const [signs, setSigns] = useState<string[]>([]);
   const [pictures, setPictures] = useState<string[]>([]);
   const [concern, setConcern] = useState("");
@@ -64,12 +64,12 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
   };
 
   // Step 1 -> 2. Urgent signs go to the care team now, before anything else.
-  const fromFeel = () => run(async () => {
+  const fromSafety = () => run(async () => {
     if (signs.length && !emergencyId) {
       const r = await api<{ checkin_id: string }>("/checkins", { body: { emergency_signs: signs } });
       setEmergencyId(r.checkin_id);
     }
-    setStep("medicines");
+    setStep("feel");
   });
 
   // Step 2 -> 3. Questions are built from the medicine list as it is now.
@@ -117,7 +117,7 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
       return;
     }
     if (step === "review" && questions.length) return setStep("questions");
-    const prev: Partial<Record<Step, Step>> = { medicines: "feel", questions: "medicines", review: "medicines" };
+    const prev: Partial<Record<Step, Step>> = { feel: "safety", medicines: "feel", questions: "medicines", review: "medicines" };
     if (prev[step]) setStep(prev[step]!);
     else onHome();
   };
@@ -132,15 +132,12 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     return <Screen title={t.howYouFeel} onBack={onHome}>{error ? <ErrorNote message={error} /> : <p>{t.loading}</p>}</Screen>;
   }
 
-  // ---- 1. how you feel: everything on one page ----
-  if (step === "feel") {
-    const anything = signs.length || pictures.length || concern.trim();
-    const spoken = [t.feelTitle, t.urgentHeading, info.emergency_signs.map((s) => s.text).join(". "),
-      t.symptomsHeading, info.pictures.map((p) => p.label).join(". "), t.wordsHeading, t.wordsHint].join(". ");
+  // ---- 1. safety: urgent signs first ----
+  if (step === "safety") {
+    const spoken = [t.urgentHeading, t.urgentHint, info.emergency_signs.map((s) => s.text).join(". ")].join(". ");
     return (
-      <Screen title={t.feelTitle} onBack={onHome} steps={steps} speakText={spoken}>
-        <section className="feel-section urgent" aria-labelledby="urgent-h">
-          <h2 id="urgent-h">{t.urgentHeading}</h2>
+      <Screen title={t.urgentHeading} onBack={onHome} steps={steps} speakText={spoken}>
+        <section className="feel-section urgent" aria-label={t.urgentHeading}>
           <p className="hint">{t.urgentHint}</p>
           <div className="choice-grid emergency">
             {info.emergency_signs.map((s) => (
@@ -163,7 +160,24 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
             </div>
           )}
         </section>
+        <ErrorNote message={error} />
+        <div className="next-row">
+          <BigButton disabled={busy} onClick={fromSafety}>
+            {busy ? t.loading : signs.length ? t.next : t.noneOfThese}
+          </BigButton>
+        </div>
+      </Screen>
+    );
+  }
 
+  // ---- 2. how you feel: every picture and their own words, on one page ----
+  if (step === "feel") {
+    const anything = pictures.length || concern.trim();
+    const spoken = [t.feelTitle, t.symptomsHeading, info.pictures.map((p) => p.label).join(". "),
+      t.wordsHeading, t.wordsHint].join(". ");
+    return (
+      <Screen title={t.feelTitle} onBack={goBack} steps={steps} speakText={spoken}>
+        {emergencyId && <p className="hint-box urgent-sent" role="status">{t.urgentSent}</p>}
         <section className="feel-section" aria-labelledby="symptoms-h">
           <h2 id="symptoms-h">{t.symptomsHeading}</h2>
           <p className="hint">{t.picturesHint}</p>
@@ -189,13 +203,13 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
 
         <ErrorNote message={error} />
         <div className="next-row">
-          <BigButton disabled={busy} onClick={fromFeel}>{busy ? t.loading : anything ? t.next : t.iFeelFine}</BigButton>
+          <BigButton onClick={() => setStep("medicines")}>{anything || emergencyId ? t.next : t.iFeelFine}</BigButton>
         </div>
       </Screen>
     );
   }
 
-  // ---- 2. check the medicine list ----
+  // ---- 3. check the medicine list ----
   if (step === "medicines") {
     return (
       <>
@@ -205,7 +219,7 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     );
   }
 
-  // ---- 3. one question per screen ----
+  // ---- 4. one question per screen ----
   if (step === "questions") {
     const q = questions[cursor.qi];
     const progress = t.questionOf(cursor.qi + 1, questions.length);
@@ -263,7 +277,7 @@ export function CheckIn({ onHome, onMedicines }: { onHome: () => void; onMedicin
     );
   }
 
-  // ---- 4. check and send ----
+  // ---- 5. check and send ----
   if (step === "review") {
     const yes = questions.filter((q) => answers[q.key] === "yes");
     const felt = pictures.map((k) => pictureLabels[k] ?? k);
