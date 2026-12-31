@@ -98,3 +98,34 @@ def test_labels_and_guarded_ai_summary(client, physician, fake_services):
     # Only clinical facts go to OpenAI: no name, record number or phone.
     sent = fake_services["user"]
     assert "P014" not in sent and "555-010" not in sent and "Shaky before lunch" in sent
+
+
+def test_unbacked_medicine_is_no_evidence_not_lower(monkeypatch):
+    """A medicine with no evidence (e.g. a misspelled name) must never read as "checked and unlikely"."""
+    ev = {"medicines": ["Metformin", "metamorfil"], "unrecognised": ["metamorfil"],
+          "symptoms": [{"key": "diarrhea", "label": "Diarrhea", "answer": "yes"}],
+          "evidence": [{"id": "E1", "type": "sider", "medicine": "Metformin", "symptom": "Diarrhea",
+                        "text": "SIDER lists for Metformin: Diarrhoea."}]}
+    monkeypatch.setattr(evidence.openai_client, "chat_json", lambda system, user: {
+        "summary": "s", "symptoms": [{"symptom": "Diarrhea", "possible_medicines": [
+            {"medicine": "Metformin", "likelihood": "higher", "explanation": "Common.", "evidence_ids": ["E1"]},
+            {"medicine": "Metformin", "likelihood": "possible", "explanation": "Cites wrong drug.", "evidence_ids": []},
+            {"medicine": "metamorfil", "likelihood": "lower", "explanation": "No evidence.", "evidence_ids": ["E1"]}]}],
+        "checks": [], "limitations": ""})
+    rows = evidence.ai_summary({}, ev)["symptoms"][0]["possible_medicines"]
+    assert rows[0]["likelihood"] == "higher" and rows[0]["evidence_ids"] == ["E1"]
+    assert rows[1]["likelihood"] == "no_evidence"
+    assert rows[2]["likelihood"] == "no_evidence" and rows[2]["evidence_ids"] == []  # E1 is Metformin's, not its
+    assert "not found in SIDER or the FDA labels" in rows[2]["explanation"]
+    assert "metamorfil" in evidence._prompt({}, ev, "")  # the model is told it is unrecognised
+
+
+def test_unrecognised_medicine_listed(client, pharmacist, db):
+    from app.models import AdverseEventCase, PatientMedication
+    from app.models.medications import ACTIVE
+    case_id = _hypoglycemia_case(client, 14)
+    case = db.get(AdverseEventCase, case_id)
+    db.add(PatientMedication(patient_id=case.patient_id, name="metamorfil", status=ACTIVE))
+    db.commit()
+    ev = client.post(f"{API}/clinical/cases/{case_id}/evidence", headers=pharmacist, json={}).json()
+    assert ev["unrecognised"] == ["metamorfil"]  # real medicines (in SIDER) are not flagged

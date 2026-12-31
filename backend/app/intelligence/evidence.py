@@ -291,12 +291,13 @@ Use ONLY the numbered evidence given (rule table, SIDER, FDA label excerpts). Ci
 Rules:
 - Name only medicines from the patient's medicine list. Never invent medicines, rates or facts.
 - These are possible contributors, not diagnoses. Say when the evidence is weak or missing.
+- If no evidence id links a medicine to a symptom, use likelihood "no_evidence" (not "lower").
 - Mention non-medication explanations only in general terms (e.g. illness, diet, other conditions).
 - Do NOT recommend starting, stopping or changing any medicine or dose. You may list things the
   clinician could check (e.g. glucose log, kidney function, timing of the symptom versus doses).
 - Plain clinical English, short sentences.
 Return JSON: {"summary": "2-4 sentences",
- "symptoms": [{"symptom": "...", "possible_medicines": [{"medicine": "...", "likelihood": "higher|possible|lower",
+ "symptoms": [{"symptom": "...", "possible_medicines": [{"medicine": "...", "likelihood": "higher|possible|lower|no_evidence",
    "explanation": "one or two sentences", "evidence_ids": ["E1"]}], "other_explanations": "..."}],
  "checks": ["..."], "limitations": "..."}"""
 
@@ -316,13 +317,19 @@ def _prompt(patient: dict, ev: dict, concern: str) -> str:
         lines.append(f"[{e['id']}] ({e['type']}, {e['medicine']} / {e['symptom']}, {where}) {e['text'][:700]}")
     if not ev["evidence"]:
         lines.append("(no evidence found linking these symptoms to these medicines)")
+    if ev.get("unrecognised"):
+        lines.append("Not found in SIDER or the FDA labels (possibly misspelled): " + ", ".join(ev["unrecognised"]))
     return "\n".join(lines)
+
+
+LIKELIHOODS = ("higher", "possible", "lower", "no_evidence")
 
 
 def ai_summary(patient: dict, ev: dict, concern: str = "") -> dict:
     raw = openai_client.chat_json(SYSTEM_PROMPT, _prompt(patient, ev, concern))
     meds = {m.lower(): m for m in ev["medicines"]}
-    ids = {e["id"] for e in ev["evidence"]}
+    ids = {e["id"]: e["medicine"] for e in ev["evidence"]}
+    unrecognised = set(ev.get("unrecognised") or [])
     dropped = []
     symptoms = []
     for s in raw.get("symptoms") or []:
@@ -333,9 +340,19 @@ def ai_summary(patient: dict, ev: dict, concern: str = "") -> dict:
             if not match:  # the model named a medicine the patient does not take: drop it
                 dropped.append(name)
                 continue
-            cited = [i for i in pm.get("evidence_ids") or [] if i in ids]
-            keep.append({"medicine": match, "likelihood": pm.get("likelihood", "possible"),
-                         "explanation": str(pm.get("explanation", ""))[:600], "evidence_ids": cited})
+            # keep only citations that exist and are about this medicine
+            cited = [i for i in pm.get("evidence_ids") or [] if ids.get(i) == match]
+            likelihood = str(pm.get("likelihood", "possible")).lower()
+            explanation = str(pm.get("explanation", ""))[:600]
+            if likelihood not in LIKELIHOODS:
+                likelihood = "possible"
+            if not cited:  # nothing backs it: never let "lower" read as "checked and unlikely"
+                likelihood = "no_evidence"
+                if match in unrecognised:
+                    explanation = (f"{match} was not found in SIDER or the FDA labels, so it could not be checked. "
+                                   "Check the spelling in the medicine list.")
+            keep.append({"medicine": match, "likelihood": likelihood, "explanation": explanation,
+                         "evidence_ids": cited})
         symptoms.append({"symptom": str(s.get("symptom", ""))[:120], "possible_medicines": keep,
                          "other_explanations": str(s.get("other_explanations", ""))[:600]})
     return {"model": get_settings().openai_chat_model, "summary": str(raw.get("summary", ""))[:1500],
@@ -346,6 +363,9 @@ def ai_summary(patient: dict, ev: dict, concern: str = "") -> dict:
 def build(db: Session, patient: dict, symptoms: list[dict], medicines: list[str], concern: str = "",
           use_ai: bool = True) -> dict:
     ev = gather(db, symptoms, medicines)
+    found = {lab["medicine"] for lab in ev["labels"] if lab["found"]}
+    # a medicine neither SIDER nor openFDA knows is most often a misspelling
+    ev["unrecognised"] = [m for m in medicines if m not in found and not sider_effects(m)]
     ev["generated_at"] = utcnow().isoformat()
     ev["ai"] = None
     if use_ai and openai_client.enabled() and symptoms:

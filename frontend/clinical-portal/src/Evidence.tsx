@@ -21,13 +21,17 @@ export type CaseEvidence = {
   id: string; created_at: string; by: string; generated_at: string; ai_available: boolean; ai: Ai | null;
   symptoms: { key: string; label: string; answer: string }[]; medicines: string[];
   pairs: EvidencePair[]; evidence: EvidenceItem[];
+  unrecognised?: string[];
   labels: { medicine: string; found: boolean; title: string; url: string; effective_time: string }[];
   sources: Record<string, string>;
 };
 
 const SOURCE_NAME: Record<string, string> = { rule: "Rule table", sider: "SIDER", label: "FDA label" };
 const SUPPORT_CLASS = { strong: "lvl-high", some: "lvl-moderate", weak: "lvl-low" } as const;
-const LIKELIHOOD_CLASS: Record<string, string> = { higher: "lvl-high", possible: "lvl-moderate", lower: "lvl-low" };
+const LIKELIHOOD_CLASS: Record<string, string> = {
+  higher: "lvl-high", possible: "lvl-moderate", lower: "lvl-low", no_evidence: "lvl-unknown",
+};
+const LIKELIHOOD_TEXT: Record<string, string> = { no_evidence: "No evidence" };
 
 export function EvidencePanel({ caseId, evidence, onDone }: {
   caseId: string; evidence: CaseEvidence | null; onDone: () => void;
@@ -81,6 +85,12 @@ export function EvidencePanel({ caseId, evidence, onDone }: {
               settings to turn it on. The evidence below does not need it.</p>
           )}
 
+          {(evidence.unrecognised?.length ?? 0) > 0 && (
+            <p className="ev-unknown" role="note">
+              <strong>Not recognised:</strong> {evidence.unrecognised!.join(", ")}. Not found in SIDER or the FDA
+              labels, so it could not be checked. Check the spelling in the medicine list, then Refresh.
+            </p>
+          )}
           {symptoms.length === 0 && <p className="muted">The patient reported no symptoms to explain.</p>}
           {symptoms.map((s) => {
             const pairs = evidence.pairs.filter((p) => p.symptom_key === s.key);
@@ -149,7 +159,7 @@ function AiSummary({ ai, onCite }: { ai: Ai; onCite: (id: string) => void }) {
             {s.possible_medicines.map((m) => (
               <li key={m.medicine}>
                 <strong>{m.medicine}</strong>{" "}
-                <span className={`pill ${LIKELIHOOD_CLASS[m.likelihood] ?? "lvl-moderate"}`}>{cap(m.likelihood)}</span>{" "}
+                <span className={`pill ${LIKELIHOOD_CLASS[m.likelihood] ?? "lvl-moderate"}`}>{LIKELIHOOD_TEXT[m.likelihood] ?? cap(m.likelihood)}</span>{" "}
                 <Cited text={m.explanation} onCite={onCite} />{" "}
                 {m.evidence_ids.map((id) => <button key={id} type="button" className="cite" onClick={() => onCite(id)}>{id}</button>)}
               </li>
